@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Plan · {{ t('app') }}{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('review') }}">← Review</a></p>
+<h1>{{ title.title if title else key }}{% if title and title.year %} ({{ title.year }}){% endif %}</h1>
+<p class="muted">{{ key }} · state {{ title.state if title else '?' }}{% if title and title.reason %} · {{ title.reason }}{% endif %}</p>
+{% if plan %}
+<section>
+  <h2>What the engine would do now <span class="muted">(computed {{ computed[:16] }}, dry run forced)</span></h2>
+  {% if plan.cancels %}<p class="warn">Would CANCEL: {{ plan.cancels|join('; ') }}</p>{% endif %}
+  {% if plan.holds %}<p class="warn">Would HOLD: {{ plan.holds|join('; ') }}</p>{% endif %}
+  <p>Folder {{ plan.folder }} · {{ plan.files|length }} file(s), {{ human(plan.bytes_total) }} · freed {{ human(plan.freed_now) }} at once, {{ human(plan.freed_eventually) }} once queued torrents go (after the recycle purge)</p>
+  <h3>Calls</h3>
+  <ul>{% for a in plan.actions %}<li><code>{{ a.method }} {{ a.url }}</code>{% if a.form %} <code>{{ a.form }}</code>{% endif %}</li>{% endfor %}</ul>
+  <h3>Torrents</h3>
+  <ul>{% for g in plan.torrents.groups or [] %}<li>{{ g.action }}: {{ g.names|join(' + ') }}{% if g.why %} ({{ g.why|join('; ') }}){% endif %}</li>{% else %}<li class="muted">none linked</li>{% endfor %}</ul>
+  <h3>Files</h3>
+  <ul>{% for f in plan.files %}<li><code>{{ f.path }}</code> {{ human(f.size) }} · links {{ f.nlink }}</li>{% endfor %}</ul>
+  <h3>Seerr media</h3><p>{{ plan.seerr_media|join(', ') or 'none' }}</p>
+  <h3>Restore</h3><p>{{ plan.restore }}</p>
+</section>
+{% else %}<p class="muted">No plan computed yet (the sync job computes it within minutes of the approval).</p>{% endif %}
+{% for m in manifests %}
+<section><h2>Manifest {{ m.time[:16] }}{% if m.dry_run %} (dry run){% endif %}</h2><pre>{{ m|tojson(indent=1) }}</pre></section>
+{% endfor %}
+<section><h2>Events</h2><ul>{% for e in events %}<li>{{ e.at[:16] }} {{ e.actor }} {{ e.kind }} {{ e.detail or '' }}</li>{% endfor %}</ul></section>
+{% endblock %}

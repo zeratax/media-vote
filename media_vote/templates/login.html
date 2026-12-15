@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="login">
+  <h1>{{ t('sign_in') }}</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  {% if code %}
+  <div class="qc" id="qc" data-status="{{ url_for('login_qc_status') }}">
+    <p>{{ t('qc_help') }}</p>
+    <p class="code">{{ code }}</p>
+    <p class="muted" id="qc-state">{{ t('qc_waiting') }}</p>
+    <form method="post" action="{{ url_for('login_qc_check') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit">{{ t('qc_done') }}</button>
+    </form>
+  </div>
+  {% else %}
+  <form method="post" action="{{ url_for('login_qc') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="primary big">{{ t('sign_in_with_qc') }}</button>
+  </form>
+  {% endif %}
+  <details {% if error and not code %}open{% endif %}>
+    <summary>{{ t('or_password') }}</summary>
+    <form method="post" action="{{ url_for('login_password') }}" class="stack">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>{{ t('username') }} <input name="username" autocomplete="username" required maxlength="128"></label>
+      <label>{{ t('password') }} <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">{{ t('sign_in') }}</button>
+    </form>
+  </details>
+</section>
+{% endblock %}

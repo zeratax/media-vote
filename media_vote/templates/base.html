@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{% block title %}{{ t('app') }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="{{ url_for('home') }}">{{ t('app') }}</a>
+  <nav>
+    {% if me and me.is_admin %}<a href="{{ url_for('review') }}">{{ t('review') }}</a>{% endif %}
+    <a href="{{ url_for('set_lang', code='de' if lang == 'en' else 'en') }}">{{ t('lang_other') }}</a>
+    {% if me %}
+    <form method="post" action="{{ url_for('logout') }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="link">{{ t('sign_out') }} ({{ me.name }})</button>
+    </form>
+    {% endif %}
+  </nav>
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

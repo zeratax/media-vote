@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% macro post(action, fields, label, cls='') -%}
+<form method="post" action="{{ action }}" class="inline js-post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button type="submit" class="{{ cls }}">{{ label }}</button>
+</form>
+{%- endmacro %}
+{% block body %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if pending_votes %}<p class="note">{{ t('queued') }}</p>{% endif %}
+
+{% if prompts %}
+<section>
+  <h2>{{ t('requests_title') }}</h2>
+  {% for p in prompts %}
+  <article class="card">
+    {% if p.poster %}<img src="{{ url_for('poster', item=p.poster) }}" alt="" loading="lazy">{% endif %}
+    <div class="body">
+      <p>{% if p.request_id %}{{ t('requested_on', title=p.title ~ (' (' ~ p.year ~ ')' if p.year else ''), date=(p.requested or '')[:10]) }}
+         {% else %}{{ t('claimed_on', title=p.title, date=(p.requested or '')[:10]) }}{% endif %}</p>
+      {% if p.seasons %}<p class="muted">{{ t('seasons', seasons=p.seasons|join(', ')) }}</p>{% endif %}
+      <div class="actions">
+        {% set f = {'req_ident': p.req_ident} if p.request_id else {'claim_id': p.claim_id} %}
+        {{ post(url_for('answer'), dict(f, answer='yes'), t('keep_it'), 'primary') }}
+        {{ post(url_for('answer'), dict(f, answer='no'), t('can_go')) }}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if leaving %}
+<section>
+  <h2>{{ t('leaving_title') }}</h2>
+  {% for l in leaving %}
+  <article class="card">
+    {% if l.poster %}<img src="{{ url_for('poster', item=l.poster) }}" alt="" loading="lazy">{% endif %}
+    <div class="body">
+      <h3>{{ l.title }}{% if l.year %} ({{ l.year }}){% endif %}</h3>
+      <p class="muted">{% if l.deleting %}{{ t('deleting_now') }}{% else %}{{ t('days_left', n=l.days) }}{% endif %} · {{ t('votes', likes=l.likes, dislikes=l.dislikes) }}</p>
+      {% if not l.deleting %}
+      <div class="actions">
+        {{ post(url_for('like_leaving'), {'key': l.key}, t('liked_it')) }}
+        {% if l.claimed %}<span class="tag">{{ t('claimed') }}</span>{% else %}{{ post(url_for('claim'), {'key': l.key}, t('want_to_watch'), 'primary') }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section>
+  <h2>{{ t('rate_title') }}</h2>
+  <nav class="tabs">
+    <a href="{{ url_for('home', tab='unrated') }}" {% if tab == 'unrated' %}aria-current="page"{% endif %}>{{ t('tab_unrated') }}</a>
+    <a href="{{ url_for('home', tab='rated') }}" {% if tab == 'rated' %}aria-current="page"{% endif %}>{{ t('tab_rated') }}</a>
+  </nav>
+  {% for i in items %}
+  <article class="card small">
+    <img src="{{ url_for('poster', item=i.id) }}" alt="" loading="lazy">
+    <div class="body">
+      <h3>{{ i.name }}{% if i.year %} ({{ i.year }}){% endif %}</h3>
+      <div class="actions">
+        {{ post(url_for('rate'), {'item': i.id, 'value': 'like'}, t('like'), 'on' if i.likes == true else '') }}
+        {{ post(url_for('rate'), {'item': i.id, 'value': 'dislike'}, t('dislike'), 'on' if i.likes == false else '') }}
+        {% if tab == 'rated' %}
+          {% if i.skipped %}{{ post(url_for('rate'), {'item': i.id, 'value': 'unskip'}, t('unskip')) }}
+          {% else %}{{ post(url_for('rate'), {'item': i.id, 'value': 'clear'}, t('clear')) }}{% endif %}
+        {% else %}{{ post(url_for('rate'), {'item': i.id, 'value': 'skip'}, t('skip')) }}{% endif %}
+      </div>
+    </div>
+  </article>
+  {% else %}
+  <p class="muted">{{ t('nothing') }}</p>
+  {% endfor %}
+  {% if more %}<p><a class="button" href="{{ url_for('home', tab=tab, page=page + 1) }}">{{ t('more') }}</a></p>{% endif %}
+</section>
+{% endblock %}

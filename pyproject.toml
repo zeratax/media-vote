@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "media-vote"
+version = "0.1.0"
+description = "Jellyfin users rate what they watched; the owner approves deletions one title at a time; Radarr/Sonarr delete."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["flask", "waitress", "cryptography"]
+
+[project.scripts]
+media-vote = "media_vote.cli:main"
+
+[tool.setuptools]
+packages = ["media_vote"]
+
+[tool.setuptools.package-data]
+media_vote = ["templates/*.html", "static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

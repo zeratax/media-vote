@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% macro act(key, action, label, cls='') -%}
+<form method="post" action="{{ url_for('review_action') }}" class="inline js-post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="key" value="{{ key }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <button type="submit" class="{{ cls }}">{{ label }}</button>
+</form>
+{%- endmacro %}
+{% block title %}Review · {{ t('app') }}{% endblock %}
+{% block body %}
+<p class="banner {{ 'dry' if cfg.dry_run else 'live' }}">
+  {% if cfg.dry_run %}DRY RUN: approved titles run through the whole engine at the end of the grace period, but nothing is deleted; the deleted log shows what would have happened.
+  {% else %}LIVE: approved titles are deleted through Radarr/Sonarr when their grace period ends.{% endif %}
+  {% if not cfg.publish_collection %}The "{{ cfg.collection_name }}" collection is not published in Jellyfin (users see Leaving soon only on this site).{% endif %}
+</p>
+
+<section>
+  <h2>Candidates ({{ total }})</h2>
+  <form method="get" class="filters">
+    <select name="reason"><option value="">any reason</option>
+      {% for r in ['disliked', 'never_played', 'not_played_since'] %}<option {% if reason == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+    </select>
+    <select name="library"><option value="">any library</option>
+      {% for l in libraries %}<option {% if library == l %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+    <select name="requester"><option value="">any requester</option>
+      {% for r in requesters %}<option {% if requester == r %}selected{% endif %}>{{ r }}</option>{% endfor %}
+    </select>
+    <button type="submit">Filter</button>
+  </form>
+  {% for c in cands %}{% set k = c.card %}
+  <article class="card">
+    {% if k.poster %}<img src="{{ url_for('poster', item=k.poster) }}" alt="" loading="lazy">{% endif %}
+    <div class="body">
+      <h3>{{ c.title }}{% if c.year %} ({{ c.year }}){% endif %} <span class="muted">{{ k.libraries|join(', ') }} · {{ k.kind }}</span></h3>
+      <p>{{ human(k.size) }} on disk · ~{{ human(k.freed_eventually) }} freed after the recycle purge{% if k.freed_now != k.freed_eventually %} ({{ human(k.freed_now) }} at once){% endif %} · newest file {{ (k.newest or '?')[:10] }}</p>
+      <p>Reasons: {{ k.reasons|join(' · ') }}</p>
+      {% if k.votes %}<p>Votes: {% for v in k.votes %}{{ v.user }} {{ '👍' if v.vote == 'like' else '👎' }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      <p>Last play: {% if k.last_play %}{{ k.last_play.user }} {{ k.last_play.at[:10] }}{% else %}never{% endif %}</p>
+      {% if k.requests %}<p>Requests: {% for q in k.requests %}#{{ q.id }} {{ q.user }} ({{ q.created[:10] if q.created else '' }}, {{ 'protects' if q.protects else 'released' }}{{ ', ambiguous' if q.ambiguous else '' }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      {% if k.claims %}<p class="claims">Keep-claims: {% for c in k.claims %}{{ c.user }} since {{ c.since[:10] }}{% if c.released_by %} ({{ c.released_by }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+      {% if k.unexplained %}<p class="warn">Torrent data with unexplained links: {{ k.unexplained|length }} file(s), kept.</p>{% endif %}
+      <div class="actions">
+        {{ act(c.key, 'approve', 'Approve → Leaving soon', 'primary') }}
+        {{ act(c.key, 'skip', 'Skip (snooze ' ~ cfg.months ~ ' months)') }}
+        {{ act(c.key, 'exempt', 'Exempt (never again)') }}
+      </div>
+    </div>
+  </article>
+  {% else %}<p class="muted">No candidates.</p>{% endfor %}
+  <p>{% if page > 0 %}<a href="{{ url_for('review', reason=reason, library=library, requester=requester, page=page - 1) }}">← previous</a>{% endif %}
+     {% if more %}<a href="{{ url_for('review', reason=reason, library=library, requester=requester, page=page + 1) }}">next →</a>{% endif %}</p>
+</section>
+
+<section>
+  <h2>Leaving soon ({{ leaving|length }})</h2>
+  {% for l in leaving %}
+  <article class="card small">
+    {% if l.card.poster %}<img src="{{ url_for('poster', item=l.card.poster) }}" alt="" loading="lazy">{% endif %}
+    <div class="body">
+      <h3>{{ l.title }}{% if l.year %} ({{ l.year }}){% endif %}</h3>
+      <p>{{ l.state }} · {{ l.days }} days left · approved by {{ l.approved_by }} {{ l.approved_at[:10] }} ({{ 'dry run' if l.approval_dry else 'LIVE' }}){% if l.state == 'held' %} · held: {{ l.reason }}{% endif %}</p>
+      <div class="actions">
+        <a class="button" href="{{ url_for('plan', key=l.key) }}">Deletion plan</a>
+        {% if l.state != 'deleting' %}{{ act(l.key, 'cancel', 'Cancel') }}{% endif %}
+        {% if l.needs_release %}{{ act(l.key, 'resume', 'Resume (I checked the arr and the files)') }}{% endif %}
+      </div>
+    </div>
+  </article>
+  {% else %}<p class="muted">Nothing.</p>{% endfor %}
+</section>
+
+<section>
+  <h2>Cancelled</h2>
+  <ul>{% for c in cancelled %}<li>{{ c.title }} ({{ c.year }}) · {{ c.state_at[:10] }} · {{ c.reason }}</li>{% else %}<li class="muted">Nothing.</li>{% endfor %}</ul>
+</section>
+
+<section>
+  <h2>Deleted log</h2>
+  <ul>{% for d in deleted %}<li><a href="{{ url_for('plan', key=d.key) }}">{{ d.title }} ({{ d.year }})</a> · {{ (d.finished_at or '')[:10] }} · {{ 'DRY RUN' if d.dry_run else 'deleted' }}
+    {% if d.dry_run and d.state == 'deleted' and d.title_dry %}{{ act(d.key, 'reset', 'Reset (propose again)') }}{% endif %}</li>
+  {% else %}<li class="muted">Nothing.</li>{% endfor %}</ul>
+</section>
+
+<section>
+  <h2>Protected by requests and claims</h2>
+  <p>{{ protected.owner_released_by_played }} request(s) by the admins no longer protect because they are marked played.</p>
+  <ul>{% for p in protected.titles %}<li>{{ p.title }} ({{ p.year }}) · {{ p.kind }} · {{ p.user_name or p.user_id or 'unknown user' }}{% if p.seasons %} · seasons {{ p.seasons|join(', ') }}{% endif %}
+    {% if p.kind in ('request_ambiguous', 'request_unresolved') and p.request_ident not in released %}
+    <form method="post" action="{{ url_for('review_release') }}" class="inline js-post">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="req_ident" value="{{ p.request_ident }}">
+      <button type="submit">release this request</button>
+    </form>{% endif %}</li>
+  {% else %}<li class="muted">Nothing.</li>{% endfor %}</ul>
+  {% if protected.unresolved %}<h3>Requests that match no Radarr/Sonarr title</h3>
+  <ul>{% for r in protected.unresolved %}<li>#{{ r.id }} {{ r.type }} tmdb {{ r.tmdb }} tvdb {{ r.tvdb }} by {{ r.user }} ({{ (r.created or '')[:10] }})</li>{% endfor %}</ul>{% endif %}
+</section>
+
+<section>
+  <h2>Unmanaged</h2>
+  <details><summary>{{ unmanaged['entities']|length }} in Radarr/Sonarr without a Jellyfin item</summary>
+    <ul>{% for e in unmanaged['entities'] %}<li>{{ e.title }} ({{ e.year }}) · {{ e.folder }}</li>{% endfor %}</ul></details>
+  <details><summary>{{ unmanaged['items']|length }} in Jellyfin without a Radarr/Sonarr title</summary>
+    <ul>{% for i in unmanaged['items'] %}<li>{{ i.name }} · {{ i.type }} · {{ i.library }}</li>{% endfor %}</ul></details>
+  <details><summary>{{ unmanaged['ambiguous']|length }} ambiguous</summary>
+    <ul>{% for a in unmanaged['ambiguous'] %}<li>{{ a.title }}: {{ a.why }}</li>{% endfor %}</ul></details>
+</section>
+
+<section>
+  <h2>Torrent removals waiting ({{ tq|length }})</h2>
+  <ul>{% for q in tq %}<li>{{ q.names }} · since {{ q.queued_at[:10] }} · {{ q.reason }}</li>{% else %}<li class="muted">Nothing.</li>{% endfor %}</ul>
+</section>
+
+<section>
+  <h2>Job runs</h2>
+  <table><tr><th>job</th><th>started</th><th>ok</th><th>error</th></tr>
+  {% for r in runs %}<tr><td>{{ r.job }}</td><td>{{ r.started_at[:16] }}</td><td>{{ 'yes' if r.ok else ('running' if r.ok is none else 'NO') }}</td><td>{{ r.error or '' }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}
