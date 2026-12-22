@@ -131,12 +131,11 @@ def connect(path: Path | str) -> sqlite3.Connection:
     for f in _db_files(path):
         if f.is_symlink():
             raise StateError(f"{f} is a symlink: refusing to open the database")
-    try:
-        # An empty file is an empty database; creating it here gets the mode right from the start.
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o660))
-    except FileExistsError:
-        pass
-    _group_rw(path)
+    # Never open(2) a database file here, not even to chmod it: closing any descriptor of a file
+    # drops every POSIX lock this process holds on it, SQLite's included (another connection in
+    # this process, e.g. a web thread). Another process can then take the -shm for unused and
+    # reinitialise it under the first: SIGBUS in walFindFrame, or a corrupt WAL. SQLite creates
+    # the file; _group_rw works by path.
     uri = "file:" + urllib.parse.quote(str(path)) + "?nofollow=1"
     con = sqlite3.connect(uri, timeout=30, isolation_level=None, uri=True)
     con.row_factory = sqlite3.Row
@@ -145,7 +144,8 @@ def connect(path: Path | str) -> sqlite3.Connection:
     con.execute("PRAGMA busy_timeout=30000")
     con.executescript(SCHEMA)
     con.execute("INSERT OR IGNORE INTO meta(k, v) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
-    for f in _db_files(path)[1:]:
+    # SQLite gives -wal/-shm the main file's mode; this fixes what was created before that was 0660.
+    for f in _db_files(path):
         _group_rw(f)
     return con
 
@@ -155,18 +155,16 @@ def _db_files(path: Path) -> list[Path]:
 
 
 def _group_rw(path: Path) -> None:
-    """chmod 0660 a database file this process created (never one of the other user's, never
-    through a symlink)."""
+    """chmod 0660 a database file this process's user owns (never one of the other user's, never
+    through a symlink). By path, never through a descriptor (see connect). lstat proves the file
+    is ours and regular; in the sticky `db/` directory only its owner (or root) can replace it
+    before the chmod, so the chmod reaches the same file."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except OSError:
+        st = os.lstat(path)
+    except FileNotFoundError:
         return
-    try:
-        st = os.fstat(fd)
-        if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) != 0o660:
-            os.fchmod(fd, 0o660)
-    finally:
-        os.close(fd)
+    if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and stat.S_IMODE(st.st_mode) != 0o660:
+        os.chmod(path, 0o660)
 
 
 @contextmanager

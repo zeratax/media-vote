@@ -155,7 +155,37 @@ def test_database_files_are_group_writable_and_symlinks_refused(tmp_path):
     assert not (tmp_path / "target.db").exists() and not (tmp_path / "target-wal").exists()
 
 
-# ── the state layout (finding 3) ─────────────────────────────────────────────────────────────
+_PROBE = """
+import fcntl, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+req = struct.pack("hhqqi4x", fcntl.F_WRLCK, os.SEEK_SET, int(sys.argv[2]), 1, 0)
+print(struct.unpack("hhqqi", fcntl.fcntl(fd, fcntl.F_GETLK, req)[:28])[0] != fcntl.F_UNLCK)
+"""
+
+
+def test_second_connection_keeps_sqlites_locks(tmp_path):
+    """db.connect must not open(2)+close(2) a database file that this process already has open:
+    the close drops every POSIX lock the process holds on it, SQLite's own included. Seen on the
+    NAS 2026-12-22: the jobs lost the -shm dead-man-switch lock (byte 128), another process
+    reinitialised the -shm, and the jobs died with SIGBUS in walFindFrame."""
+    import subprocess
+
+    def shm_locked() -> bool:
+        out = subprocess.run([sys.executable, "-c", _PROBE, str(tmp_path / "m.db-shm"), "128"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        return out == "True"
+
+    first = db.connect(tmp_path / "m.db")
+    first.execute("INSERT INTO meta(k, v) VALUES ('x', 'y')")
+    assert shm_locked()  # the probe sees SQLite's shared lock from this process
+    second = db.connect(tmp_path / "m.db")  # what every web request / thread does
+    second.execute("SELECT * FROM meta").fetchall()
+    assert shm_locked()
+    second.close()
+    first.close()
+
+
+# ── the state layout (finding 3)─────────────────────────────────────────────────────────────
 
 GID = os.getgid()
 
