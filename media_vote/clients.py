@@ -306,7 +306,10 @@ class QBittorrent:
         r = h.request("POST", "/api/v2/auth/login", form={"username": self.user, "password": self.password or ""})
         cookie = r.headers.get("set-cookie", "")
         m = re.search(r"(SID|QBT_SID_\d+)=([^;]+)", cookie)
-        if not m or r.body.strip() != b"Ok.":
+        # qBittorrent 5 answers a good login with 204 and no body, 4.x with 200 "Ok."; a refused
+        # one is 200 "Fails." (4.x) or 401 (5, raised by Http). Either way it needs the cookie.
+        ok = r.status == 204 or (r.status == 200 and r.body.strip() == b"Ok.")
+        if not m or not ok:
             raise HttpError("POST", h.url("/api/v2/auth/login"), r.status, "login refused")
         self.http.headers["Cookie"] = f"{m.group(1)}={m.group(2)}"
         self._logged_in = True

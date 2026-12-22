@@ -165,3 +165,31 @@ def test_seerr_paging_without_page_info_fails_the_run(srv, page):
     srv.route("GET", r"/api/v1/request", lambda r: (200, page))
     with pytest.raises(DataError):
         Seerr(srv.url, "k").requests()
+
+
+@pytest.mark.parametrize("status,body,cookie,ok", [
+    (204, "", "SID=abc; HttpOnly; path=/", True),            # qBittorrent 5
+    (200, "Ok.", "QBT_SID_8080=abc; HttpOnly", True),        # qBittorrent 4.x
+    (200, "Fails.", "", False),                              # 4.x refusal
+    (204, "", "", False),                                    # no session cookie
+    (200, "", "SID=abc", False),                             # 200 without "Ok."
+])
+def test_qbittorrent_login_answers(srv, status, body, cookie, ok):
+    seen = {}
+
+    def login(r):
+        seen.update(r.form())
+        return status, body, ({"Set-Cookie": cookie} if cookie else {})
+
+    srv.route("POST", r"/api/v2/auth/login", login)
+    srv.route("GET", r"/api/v2/torrents/info", lambda r: (200, [{"hash": "a" * 40}]))
+    q = QBittorrent(srv.url, user="u", password="p w'd")
+    if ok:
+        assert q.torrents() == [{"hash": "a" * 40}]
+        assert seen == {"username": "u", "password": "p w'd"}
+        assert q.http.headers["Cookie"].endswith("=abc")
+        assert not any("p w" in c.url for c in q.http.calls)
+    else:
+        with pytest.raises(HttpError):
+            q.torrents()
+        assert not any(r.path == "/api/v2/torrents/info" for r in srv.log)
