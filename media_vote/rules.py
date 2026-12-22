@@ -420,10 +420,14 @@ def recheck(
 # ── requester prompts ───────────────────────────────────────────────────────────────────
 
 
-def prompt_due(available_at: datetime | None, last_yes: datetime | None, now: datetime, months: int) -> bool:
-    """The "still want it?" prompt: `months` after the media became available, and again `months`
-    after each "yes"."""
-    base = last_yes or available_at
+def prompt_due(requested_at: datetime | None, available_at: datetime | None, last_yes: datetime | None,
+               now: datetime, months: int) -> bool:
+    """The "still want it?" prompt: `months` after the request was made and the media became
+    available, whichever is later, and again `months` after each "yes". (Seerr's mediaAddedAt is
+    when the media first appeared, which for a title requested again later can be years before
+    the request: a request from last week is never asked about.)"""
+    dates = [d for d in (requested_at, available_at) if d is not None]
+    base = last_yes or (max(dates) if dates else None)
     if base is None:
         return False
     return months_after(base, months) <= now

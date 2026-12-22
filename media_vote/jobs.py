@@ -219,8 +219,7 @@ def write_user_state(cfg: Config, con, snap: Snapshot, evaluated: dict, names: d
         for p in prots:
             if p.kind == "request":
                 r = next(x for x in snap.requests_by_key[key] if x.ident == p.request_ident)
-                avail = r.media_added_at or r.created_at
-                if rules.prompt_due(avail, yes[(r.ident, None, p.user_id)], now, cfg.months):
+                if rules.prompt_due(r.created_at, r.media_added_at, yes[(r.ident, None, p.user_id)], now, cfg.months):
                     prompts[p.user_id].append({"request_id": r.id, "req_ident": r.ident, "key": key,
                                                "title": e.title, "year": e.year,
                                                "requested": iso(r.created_at), "seasons": p.seasons,
@@ -228,7 +227,7 @@ def write_user_state(cfg: Config, con, snap: Snapshot, evaluated: dict, names: d
             elif p.kind == "claim":
                 row = con.execute("SELECT created_at FROM claims WHERE id=?", (p.claim_id,)).fetchone()
                 created = db.from_ts(row["created_at"]) if row else None
-                if rules.prompt_due(created, yes[(None, p.claim_id, p.user_id)], now, cfg.months):
+                if rules.prompt_due(created, None, yes[(None, p.claim_id, p.user_id)], now, cfg.months):
                     prompts[p.user_id].append({"claim_id": p.claim_id, "key": key, "title": e.title, "year": e.year,
                                                "requested": iso(created), "seasons": p.seasons, "poster": poster,
                                                "kind": e.kind})

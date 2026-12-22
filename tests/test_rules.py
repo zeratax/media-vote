@@ -387,10 +387,17 @@ def test_recheck_cancels_on_new_request_protection_age_and_holds_while_playing()
 
 
 def test_prompt_due():
-    assert not rules.prompt_due(NOW - timedelta(days=100), None, NOW, 6)
-    assert rules.prompt_due(NOW - timedelta(days=200), None, NOW, 6)
-    assert not rules.prompt_due(NOW - timedelta(days=400), NOW - timedelta(days=10), NOW, 6)
-    assert not rules.prompt_due(None, None, NOW, 6)
+    d = lambda n: NOW - timedelta(days=n)  # noqa: E731
+    assert not rules.prompt_due(d(100), None, None, NOW, 6)
+    assert rules.prompt_due(d(200), None, None, NOW, 6)
+    assert not rules.prompt_due(d(400), None, d(10), NOW, 6)
+    assert not rules.prompt_due(None, None, None, NOW, 6)
+    # requested 3 days ago, media in the library since years: not yet (seen on the NAS 2026-12-22)
+    assert not rules.prompt_due(d(3), d(1500), None, NOW, 6)
+    # requested long ago, available only recently: counted from availability
+    assert not rules.prompt_due(d(400), d(30), None, NOW, 6)
+    assert rules.prompt_due(d(400), d(190), None, NOW, 6)
+    assert rules.prompt_due(None, d(190), None, NOW, 6)
 
 
 def test_seed_guard_and_days_left():
