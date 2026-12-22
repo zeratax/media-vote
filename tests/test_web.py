@@ -567,3 +567,23 @@ def test_session_of_a_user_who_became_privileged_is_ended_and_revoked(env):
     assert con.execute("SELECT COUNT(*) FROM sessions WHERE user_id=?", (BOB,)).fetchone()[0] == 0
     assert [r.q("id") for r in w.jf.writes() if r.path == "/Devices"] == ["media-vote-" + "1" * 24]
     assert b.get("/", base_url=ORIGIN).status_code == 302
+
+
+def test_home_renders_the_swipe_deck_in_left_up_right_order(env):
+    c, _ = login(env)  # bob watched "Other Film" and hasn't rated it
+    body = c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    deck = body[body.index('class="deck"'):body.index('class="deck-end"')]
+    assert "Other Film" in deck
+    dirs = re.findall(r'data-dir="(left|up|right)"', deck)
+    assert dirs == ["left", "up", "right"]
+    # each direction is the matching form: dislike / skip / like
+    values = re.findall(r'data-dir="(\w+)">.*?name="value" value="(\w+)"', deck, re.S)
+    assert values == [("left", "dislike"), ("up", "skip"), ("right", "like")]
+    assert "<script>" not in body and "onclick" not in body
+    rated = c.get("/?tab=rated", base_url=ORIGIN).get_data(as_text=True)
+    assert 'class="deck"' not in rated
+
+
+def test_both_languages_have_the_same_strings():
+    from media_vote.i18n import STRINGS
+    assert set(STRINGS["en"]) == set(STRINGS["de"])

@@ -49,3 +49,31 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 td, th { border-bottom: 1px solid var(--line); padding: .3rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; background: var(--card); padding: .5rem; border-radius: .4rem; }
 code { overflow-wrap: anywhere; }
+/* swipe deck (app.js adds .deck-on; without it the cards are a plain list) */
+.card .caption { display: none; }
+.deck-hint, .deck-count { display: none; }
+section:has(.deck-on) .deck-hint, section:has(.deck-on) .deck-count { display: block; }
+.deck-count { text-align: center; margin: .25rem 0; }
+.deck-on { position: relative; height: min(72vh, 40rem); max-width: 26rem; margin: .5rem auto 1rem; }
+.deck-on > .swipe { position: absolute; inset: 0; margin: 0; flex-direction: column; gap: .5rem; touch-action: none;
+  user-select: none; -webkit-user-select: none; box-shadow: 0 .3rem 1.2rem rgba(0, 0, 0, .18); }
+.deck-on > .swipe:not(.top):not(.next) { visibility: hidden; }
+.deck-on > .swipe.next { transform: scale(.95) translateY(.8rem); opacity: .7; }
+.deck-on > .swipe.gone { display: none; }
+.deck-on > .swipe.top { cursor: grab; }
+.deck-on > .swipe { transition: transform .2s ease, opacity .2s ease; }
+.deck-on .swipe .caption { display: block; margin: 0; font-size: .85rem; color: var(--muted); text-align: center; }
+.deck-on .swipe img { width: 100%; flex: 1 1 auto; min-height: 0; aspect-ratio: auto; object-fit: contain; background: var(--bg); pointer-events: none; }
+.deck-on .swipe .body { flex: none; }
+.deck-on .swipe h3 { font-size: 1.1rem; }
+.deck-on .swipe .actions { display: grid; grid-template-columns: 1fr auto 1fr; gap: .5rem; }
+.deck-on .swipe .actions form, .deck-on .swipe .actions button { width: 100%; }
+.deck-on .swipe .actions form button { min-height: 3rem; font-size: 1.15rem; }
+.js-only { display: none; }
+.deck-on .js-only { display: inline-block; }
+.stamp { position: absolute; top: 2.2rem; padding: .25rem .7rem; border: 3px solid currentColor; border-radius: .5rem;
+  font-weight: 800; font-size: 1.4rem; background: var(--card); opacity: 0; pointer-events: none; z-index: 2; }
+.stamp.right { left: 1rem; color: var(--accent); transform: rotate(-12deg); }
+.stamp.left { right: 1rem; color: var(--bad); transform: rotate(12deg); }
+.stamp.up { left: 50%; transform: translateX(-50%); color: var(--muted); }
+.deck-end { text-align: center; margin: 2rem 0; font-size: 1.1rem; }
