@@ -70,6 +70,12 @@ let
     dry_run = cfg.dryRun;
     publish_collection = cfg.publishCollection;
     collection_name = cfg.collectionName;
+    publish_badges = cfg.badges.enable;
+    badge_label = cfg.badges.label;
+    badge_label_undated = cfg.badges.labelUndated;
+    badge_detail = cfg.badges.detail;
+    badge_detail_undated = cfg.badges.detailUndated;
+    badge_date_format = cfg.badges.dateFormat;
     inherit (cfg) months;
     grace_days = cfg.graceDays;
     held_cancel_days = cfg.heldCancelDays;
@@ -332,6 +338,46 @@ in
       type = types.ints.positive;
       default = 24;
       description = "Admin sessions end after this long without a request.";
+    };
+
+    badges = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Mark the titles in Leaving soon in jellyfin-web and the apps that wrap it (Jellyfin for
+          Android and iOS, webOS, Jellyfin Media Player): a label on their posters and a line under
+          the title on their page. media-vote keeps these rules as one block between two marker
+          comments in the server's Branding custom CSS and never changes the rest of it. Native apps
+          don't load that CSS.
+        '';
+      };
+      label = mkOption {
+        type = types.str;
+        default = "Leaving {date}";
+        description = "Poster label; placeholders {date} (the day the grace period ends) and {site}.";
+      };
+      labelUndated = mkOption {
+        type = types.str;
+        default = "Leaving soon";
+        description = "Poster label once that day has passed (the deletion is held).";
+      };
+      detail = mkOption {
+        type = types.str;
+        default = "Leaving on {date}. Play it or mark it as a favourite to keep it, or vote on {site}.";
+        description = "Line under the title on the item's page; placeholders {date} and {site}.";
+      };
+      detailUndated = mkOption {
+        type = types.str;
+        default = "Leaving soon. Play it or mark it as a favourite to keep it, or vote on {site}.";
+        description = "That line once the day has passed.";
+      };
+      dateFormat = mkOption {
+        type = types.str;
+        default = "%b %d";
+        example = "%d.%m.";
+        description = "strftime format of {date}. Month names (%b, %B) are always English (no locale is set): for other languages use digits.";
+      };
     };
 
     nudge = {

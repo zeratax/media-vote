@@ -6,7 +6,8 @@ Seerr 3.5, qBittorrent 5.3):
 
 - Jellyfin accepts its token only in `Authorization: MediaBrowser …, Token="…"`, answers with a
   UTF-8 BOM, and `Filters=Dislikes` / `Filters=IsFavoriteOrLikes` are broken: UserData is always
-  read and filtered here. A user token gets 403 for another user's userId.
+  read and filtered here. A user token gets 403 for another user's userId. A box set's children
+  (`ParentId=<box set>`) are listed only with a userId.
 - Radarr `DELETE /api/v3/movie/{id}?deleteFiles=&addImportExclusion=`; Sonarr
   `DELETE /api/v3/series/{id}?deleteFiles=&addImportListExclusion=`. Both move the whole folder
   into the recycle bin (if one is configured; else they delete for good), asynchronously, and
@@ -59,6 +60,7 @@ JELLYFIN_WRITES = [(m, re.compile(p)) for m, p in [
     ("DELETE", rf"/Collections/{_ID}/Items"),
     ("DELETE", r"/Devices"),
     ("POST", r"/Sessions/[0-9A-Za-z-]+/Message"),
+    ("POST", r"/System/Configuration/branding"),
 ]]
 
 
@@ -141,7 +143,15 @@ class Jellyfin:
         return self.items({"Recursive": "true", "IncludeItemTypes": "BoxSet", "Fields": "Path"})
 
     def collection_items(self, collection_id: str) -> list[dict]:
-        return self.items({"ParentId": collection_id, "Fields": "Path"})
+        """The box set's members, as a user who sees every library: 12.0 lists a box set's children
+        only for a user (without userId: none), and a narrower user would miss members."""
+        def policy(u: dict) -> dict:
+            return u.get("Policy") or {}
+        viewers = [u for u in self.users() if policy(u).get("EnableAllFolders") and not policy(u).get("IsDisabled")]
+        if not viewers:
+            raise DataError("jellyfin: no enabled user sees every library, so the collection can't be listed")
+        viewer = max(viewers, key=lambda u: bool(policy(u).get("IsAdministrator")))
+        return self.items({"ParentId": collection_id, "userId": viewer["Id"], "Fields": "Path"})
 
     # ── sign-in (no token yet) ──────────────────────────────────────────────────────────────
     def authenticate_by_name(self, username: str, password: str) -> dict:
@@ -193,6 +203,17 @@ class Jellyfin:
 
     def delete_device(self, device_id: str) -> None:
         self.http.request("DELETE", "/Devices", params={"id": device_id})
+
+    # Branding (LoginDisclaimer, CustomCss, SplashscreenEnabled): the whole object is read and
+    # written back, as jellyfin-web's dashboard does; only the caller decides what changes.
+    def branding(self) -> dict:
+        b = self.http.get_json("/System/Configuration/branding")
+        if not isinstance(b, dict):
+            raise DataError("jellyfin branding: not an object")
+        return b
+
+    def set_branding(self, options: dict) -> None:
+        self.http.request("POST", "/System/Configuration/branding", json_body=options)
 
 
 class Arr:

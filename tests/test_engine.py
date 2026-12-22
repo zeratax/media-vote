@@ -4,6 +4,7 @@ destructive call), rule 5 (fresh re-check, any doubt holds), rule 6 (only API de
 
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -23,6 +24,17 @@ H1 = "1" * 40
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(engine, "WAIT_SECONDS", 1)
+
+
+@pytest.fixture
+def berlin(monkeypatch):
+    """Dates on badges are local: pin the zone so they don't depend on the machine's. A POSIX rule,
+    not "Europe/Berlin": the nix build sandbox has no zoneinfo."""
+    monkeypatch.setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 @pytest.fixture
@@ -606,3 +618,101 @@ def test_seerr_service_ids_must_be_the_configured_arrs(world, change):
     with pytest.raises(DataError, match="seerr"):
         jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
     assert con.execute("SELECT COUNT(*) FROM titles").fetchone()[0] == 0
+
+
+def test_badges_mark_leaving_titles_in_the_custom_css_and_leave_the_rest(world, berlin):
+    cfg, con = setup(world, publish_badges=True, badge_label="Bald weg · {date}", badge_date_format="%d.%m.")
+    owner = world.branding["CustomCss"]
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    out = jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    css = world.branding["CustomCss"]
+    assert out["badges"] == {"written": True, "titles": 1}
+    assert css.startswith(owner + "\n") and f'.card[data-id="{jid(1)}"]' in css and "Bald weg · 29.06." in css
+    assert world.branding["LoginDisclaimer"] == "Hello"  # the rest of the branding is sent back as it was
+    # unchanged: no further read or write
+    n = len(world.jf.log)
+    assert jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)["badges"] == {"unchanged": True}
+    assert not [r for r in world.jf.log[n:] if "branding" in r.path]
+    with db.tx(con):
+        db.cancel(con, "movie:radarr:1", "alice", "test", NOW)
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert world.branding["CustomCss"] == owner + "\n"
+
+
+def test_badges_off_never_touch_branding_and_switching_off_removes_the_block(world):
+    cfg, con = setup(world)
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    jobs.daily(cfg, con, sources(cfg), LogNotifier(), NOW + timedelta(days=1))
+    assert not [r for r in world.jf.log if "branding" in r.path]
+    cfg.publish_badges = True
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert jid(1) in world.branding["CustomCss"]
+    cfg.publish_badges = False
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert jid(1) not in world.branding["CustomCss"] and "media-vote" not in world.branding["CustomCss"]
+    # once the block is gone, Jellyfin is left alone again, daily included
+    n = len(world.jf.log)
+    jobs.daily(cfg, con, sources(cfg), LogNotifier(), NOW + timedelta(days=1))
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW + timedelta(days=1))
+    assert not [r for r in world.jf.log[n:] if "branding" in r.path]
+
+
+def test_badge_date_is_the_local_day_the_grace_period_ends(world, berlin):
+    cfg, con = setup(world, publish_badges=True, badge_label="Bald weg · {date}", badge_date_format="%d.%m.")
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    late = datetime(2026, 6, 15, 23, 30, tzinfo=timezone.utc)  # already the 16th in Berlin
+    db.approve(con, "movie:radarr:1", ALICE, "alice", cfg.grace_days, late, dry_run=cfg.dry_run)
+    assert "Bald weg · 30.06." in jobs.badge_block(cfg, con, late)
+
+
+def test_a_failing_collection_does_not_stop_the_badges(world):
+    cfg, con = setup(world, publish_badges=True, publish_collection=True)
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    for u in world.users:  # nobody sees every library: the collection can't be listed
+        u["Policy"] = {**u["Policy"], "EnableAllFolders": False}
+    out = jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert "error" in out["collection"] and out["badges"] == {"written": True, "titles": 1}
+    out = jobs.daily(cfg, con, sources(cfg), LogNotifier(), NOW + timedelta(days=1))
+    assert "error" in out["collection"] and "error" not in out["badges"]
+    world.users[0]["Policy"]["EnableAllFolders"] = True
+    out = jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW + timedelta(days=1))
+    assert out["collection"] == {"added": 1, "removed": 0} and not jobs._meta(con, "collection_failed")
+
+
+def test_daily_repairs_the_block_and_drops_the_date_once_it_passed(world):
+    cfg, con = setup(world, publish_badges=True)
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    world.branding["CustomCss"] = "/* someone cleaned up */"
+    jobs.daily(cfg, con, sources(cfg), LogNotifier(), NOW + timedelta(days=1))
+    assert world.branding["CustomCss"].startswith("/* someone cleaned up */\n") and jid(1) in world.branding["CustomCss"]
+    late = jobs.badge_block(cfg, con, NOW + timedelta(days=cfg.grace_days + 2))
+    assert '"Leaving soon"' in late and "Leaving Jun" not in late
+
+
+def test_damaged_block_is_left_alone(world):
+    cfg, con = setup(world, publish_badges=True)
+    world.branding["CustomCss"] = "/* media-vote:leaving-soon:begin (managed by media-vote; changes inside are overwritten) */ x"
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    out = jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert "error" in out["badges"] and not [r for r in world.jf.writes() if "branding" in r.path]
+
+
+def test_switching_publish_collection_on_fills_it_at_the_next_sync(world):
+    cfg, con = setup(world)
+    jobs.candidates(cfg, con, sources(cfg), LogNotifier(), NOW)
+    approve(cfg, con)
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert world.collections == {}
+    cfg.publish_collection = True
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert list(world.collections.values()) == [[jid(1)]]
+    n = len(world.jf.writes())
+    jobs.sync(cfg, con, sources(cfg, "sync"), LogNotifier(), NOW)
+    assert len(world.jf.writes()) == n

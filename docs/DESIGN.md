@@ -185,8 +185,10 @@ Hybrid (v1+v2) torrents are matched by `hash`, `infohash_v1` and the truncated `
   logged. Their watched list comes from the jobs. A session that holds a token of a user who has
   since become privileged is ended and its device revoked.
 - The jobs' Jellyfin client sends only allowlisted writes (ratings, the collection, device
-  revocation, session messages); anything else, `DELETE /Items` included, raises before it is
-  sent. Paged reads without a total, or that end early, fail the run.
+  revocation, session messages, the branding configuration for the badges); anything else,
+  `DELETE /Items` included, raises before it is sent. The branding object is read and written
+  back whole with only `CustomCss` changed, and only between media-vote's two marker comments;
+  a block with a missing or doubled marker is left alone and logged. Paged reads without a total, or that end early, fail the run.
 - Sessions: random 32-byte id in `__Host-mv` (Secure, HttpOnly, SameSite=Lax); the database
   stores its SHA-256. The user's Jellyfin token is Fernet-encrypted with a key derived (HKDF)
   from `MEDIA_VOTE_SECRET` and never leaves the server. One Jellyfin device per sign-in, so a

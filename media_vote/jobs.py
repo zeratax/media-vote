@@ -10,8 +10,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
-from . import db, engine, rules, torrents
+from . import badges, db, engine, rules, torrents
 from .config import Config
+from .http import DataError, HttpError
 from .model import iso, norm_id
 from .notify import Notifier
 from .snapshot import Snapshot, Sources, is_privileged, take
@@ -336,6 +337,10 @@ def daily(cfg: Config, con, src: Sources, notifier: Notifier, now: datetime) -> 
                 summary["waiting"].append(key)
         summary["torrents"] = engine.retry_torrents(cfg, con, snap, src, notifier, now)
     summary["sessions"] = prune_sessions(cfg, con, src, now)
+    # Repairs drift (someone edited the collection or the CSS), and the date labels move on.
+    summary["badges"] = publish(con, "badges", lambda: reconcile_badges(cfg, con, src, now, force=True))
+    if cfg.publish_collection:
+        summary["collection"] = publish(con, "collection", lambda: reconcile_collection(cfg, con, src))
     return summary
 
 
@@ -411,20 +416,103 @@ def _collection_id(cfg: Config, con, src: Sources, create: bool) -> str | None:
     return cid
 
 
-def reconcile_collection(cfg: Config, con, src: Sources) -> dict:
-    if not cfg.publish_collection:
-        return {"skipped": "publishCollection is off"}
+def _meta(con, k: str) -> str | None:
+    r = con.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+    return r["v"] if r else None
+
+
+def _set_meta(con, k: str, v: str) -> None:
+    con.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (k, v))
+
+
+def collection_wanted(con) -> list[str]:
     want = set()
     for r in con.execute("SELECT card FROM titles WHERE state IN ('approved','deleting','held')"):
         want |= set(json.loads(r["card"] or "{}").get("items", []))
+    return sorted(want)
+
+
+def publish(con, name: str, fn) -> dict:
+    """Run one of the Jellyfin publishers (collection, badges): they only show what the engine
+    decided, so an error in one is logged (once per distinct message) and reported in the
+    summary instead of failing the job and starving the other one, or the nudge after them.
+    The next sync tries again."""
+    try:
+        out = fn()
+    except (HttpError, DataError) as exc:
+        if _meta(con, f"{name}_failed") != str(exc):
+            log(f"{name}: {exc}; trying again at the next sync")
+            _set_meta(con, f"{name}_failed", str(exc))
+        if name == "collection" and isinstance(exc, HttpError) and exc.status == 404:
+            con.execute("DELETE FROM meta WHERE k='collection_id'")  # deleted in Jellyfin: find or create it anew
+        return {"error": str(exc)}
+    con.execute("DELETE FROM meta WHERE k=?", (f"{name}_failed",))
+    return out
+
+
+def reconcile_collection(cfg: Config, con, src: Sources) -> dict:
+    if not cfg.publish_collection:
+        return {"skipped": "publishCollection is off"}
+    want = set(collection_wanted(con))
     cid = _collection_id(cfg, con, src, create=bool(want))
     if not cid:
+        _set_meta(con, "collection_published", json.dumps([]))
         return {"members": 0}
     have = {i["Id"] for i in src.jellyfin.collection_items(cid)}
     add, remove = sorted(want - have), sorted(have - want)
     src.jellyfin.add_to_collection(cid, add)
     src.jellyfin.remove_from_collection(cid, remove)
+    _set_meta(con, "collection_published", json.dumps(sorted(want)))
     return {"added": len(add), "removed": len(remove)}
+
+
+def leaving_titles(con, now: datetime) -> list[badges.Leaving]:
+    """What the badges show: each title in Leaving soon with its items and the (local) day its
+    grace period ends; no day once that has passed (a held deletion)."""
+    today = now.astimezone().date()
+    out = []
+    for r in con.execute("SELECT t.card, a.grace_end FROM titles t LEFT JOIN approvals a ON a.key=t.key "
+                         "AND a.used_at IS NULL WHERE t.state IN ('approved','deleting','held') ORDER BY t.key"):
+        end = db.from_ts(r["grace_end"])
+        day = end.astimezone().date() if end else None
+        out.append(badges.Leaving(tuple(json.loads(r["card"] or "{}").get("items", [])),
+                                  day if day and day >= today else None))
+    return out
+
+
+def badge_block(cfg: Config, con, now: datetime) -> str:
+    if not cfg.publish_badges:
+        return ""
+    texts = badges.Texts(cfg.badge_label, cfg.badge_label_undated, cfg.badge_detail, cfg.badge_detail_undated,
+                         cfg.badge_date_format)
+    return badges.build_block(leaving_titles(con, now), texts, urlparse(cfg.public_url).hostname or cfg.public_url)
+
+
+def reconcile_badges(cfg: Config, con, src: Sources, now: datetime, force: bool = False) -> dict:
+    """Keep media-vote's block in Jellyfin's custom CSS equal to what badge_block() wants. Without
+    `force` (sync), Jellyfin is only asked when the wanted block differs from the one written last;
+    `force` (daily) reads it anyway, which repairs a block someone edited or removed. With badges
+    off, Jellyfin is asked only until the block media-vote wrote is gone."""
+    block = badge_block(cfg, con, now)
+    last = _meta(con, "badges_block")
+    if not cfg.publish_badges and not last:
+        return {"skipped": "badges are off"}
+    if not force and block == last:
+        return {"unchanged": True}
+    options = src.jellyfin.branding()
+    try:
+        css = badges.splice(options.get("CustomCss"), block)
+    except badges.BlockError as exc:
+        if _meta(con, "badges_error") != str(exc):  # once, not every sync run
+            log(f"badges: {exc}; leaving the custom CSS alone (fix or remove the block by hand)")
+            _set_meta(con, "badges_error", str(exc))
+        return {"error": str(exc)}
+    con.execute("DELETE FROM meta WHERE k='badges_error'")
+    written = css != (options.get("CustomCss") or "")
+    if written:
+        src.jellyfin.set_branding({**options, "CustomCss": css})
+    _set_meta(con, "badges_block", block)
+    return {"written": written, "titles": len(leaving_titles(con, now)) if block else 0}
 
 
 def announce_approvals(con, notifier: Notifier) -> int:
@@ -531,8 +619,9 @@ def sync(cfg: Config, con, src: Sources, notifier: Notifier, now: datetime) -> d
             plan = engine.build_plan(cfg, snap, src, con, key, db.open_approval(con, key))
             store_plan(con, key, plan)
             out["plans"] += 1
-    if collection:
-        out["collection"] = reconcile_collection(cfg, con, src)
+    out["badges"] = publish(con, "badges", lambda: reconcile_badges(cfg, con, src, now))
+    if collection or (cfg.publish_collection and _meta(con, "collection_published") != json.dumps(collection_wanted(con))):
+        out["collection"] = publish(con, "collection", lambda: reconcile_collection(cfg, con, src))
     out["nudged"] = nudge(cfg, con, src, now)
     return out
 
@@ -578,7 +667,8 @@ def status(cfg: Config, con) -> dict:
     states = {r["state"]: r["n"] for r in con.execute("SELECT state, COUNT(*) AS n FROM titles GROUP BY state")}
     runs = [dict(r) for r in con.execute("SELECT job, started_at, finished_at, ok, error FROM job_runs ORDER BY id DESC LIMIT 10")]
     queued = con.execute("SELECT COUNT(*) FROM torrent_queue WHERE done_at IS NULL").fetchone()[0]
-    return {"dry_run": cfg.dry_run, "publish_collection": cfg.publish_collection, "states": states,
+    return {"dry_run": cfg.dry_run, "publish_collection": cfg.publish_collection,
+            "publish_badges": cfg.publish_badges, "states": states,
             "torrents_queued": queued, "runs": runs}
 
 

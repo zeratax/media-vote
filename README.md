@@ -101,7 +101,7 @@ inputs.media-vote.url = "github:zeratax/media-vote";
     jobs.environmentFile = "/run/secrets/media-vote-jobs.env";
     jobs.supplementaryGroups = [ "media" ]; # whatever can read the library
     notifyCommand = "/run/current-system/sw/bin/my-push-script"; # called as <cmd> <title> <message>
-    # dryRun = true; publishCollection = false; nudge.enable = false;   (the defaults)
+    # dryRun = true; publishCollection = false; badges.enable = false; nudge.enable = false;   (the defaults)
   };
 }
 ```
@@ -132,6 +132,25 @@ Prerequisites:
 - Quick Connect enabled in Jellyfin if you want the one-tap sign-in.
 
 Tested against Jellyfin 12.0, Radarr 7.0, Sonarr 5.0 (API v3), Seerr 3.5 and qBittorrent 5.3.
+
+## Showing Leaving soon in Jellyfin
+
+The site always lists what is leaving. Two options show it inside Jellyfin too:
+
+- `publishCollection = true` keeps a locked collection (`collectionName`, "Leaving soon") with
+  exactly the titles in their grace period. Every Jellyfin app shows collections, and jellyfin-web
+  lists an item's collections on its page. A home-screen row needs the client's help: Moonfin's
+  home rows can show one collection (Moonbase can push it to every user as an admin default, with
+  "collections rows" switched on). In jellyfin-web, the Collection Sections plugin (2.3.11, for
+  Home Screen Sections) is not a good fit on Jellyfin 12.0: its row keeps showing the members the
+  collection had when Jellyfin loaded it, until the next restart.
+- `badges.enable = true` puts a label ("Leaving Jan 05") on the posters of those titles and a
+  notice at the top of their page, in jellyfin-web and the apps that wrap it (Jellyfin for Android
+  and iOS, webOS, Jellyfin Media Player). It is one block of rules between two marker comments in
+  the server's Branding custom CSS (Dashboard → Branding); the rest of that CSS is never changed,
+  and switching the option off removes the block. Users see changes when the page reloads. Native
+  apps (Android TV, Swiftfin, Moonfin, …) don't load the server's CSS. `badges.label`,
+  `badges.detail` and `badges.dateFormat` set the texts.
 
 ## Dry run first
 

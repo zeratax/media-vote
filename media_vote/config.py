@@ -21,6 +21,14 @@ class Config:
     dry_run: bool = True
     publish_collection: bool = False
     collection_name: str = "Leaving soon"
+    # Labels on the posters of Leaving-soon titles in jellyfin-web (badges.py); placeholders
+    # {date} (badge_date_format) and {site}.
+    publish_badges: bool = False
+    badge_label: str = "Leaving {date}"
+    badge_label_undated: str = "Leaving soon"
+    badge_detail: str = "Leaving on {date}. Play it or mark it as a favourite to keep it, or vote on {site}."
+    badge_detail_undated: str = "Leaving soon. Play it or mark it as a favourite to keep it, or vote on {site}."
+    badge_date_format: str = "%b %d"
     months: int = 6
     grace_days: int = 14
     held_cancel_days: int = 14

@@ -128,6 +128,8 @@ class World:
     recycle: dict[str, Any] = field(default_factory=lambda: {"recycleBin": "/data/.recycle/", "recycleBinCleanupDays": 7})
     deleted: list[tuple[str, int]] = field(default_factory=list)
     collections: dict[str, list[str]] = field(default_factory=dict)
+    branding: dict[str, Any] = field(default_factory=lambda: {
+        "LoginDisclaimer": "Hello", "CustomCss": ".backdrop.with-video { display: none; }", "SplashscreenEnabled": False})
     rating_log: list[tuple] = field(default_factory=list)
     # Seerr's Radarr/Sonarr servers: id 0 is the configured one (same API key).
     seerr_servers: dict[str, list[dict]] = field(default_factory=lambda: {
@@ -238,7 +240,7 @@ def make_world(root: Path) -> World:
     w = World(root, FakeServer("jellyfin", bom=True), FakeServer("radarr"), FakeServer("sonarr"),
               FakeServer("seerr"), FakeServer("qbit"))
     w.users = [
-        {"Id": ALICE, "Name": "alice", "Policy": {"IsAdministrator": True}},
+        {"Id": ALICE, "Name": "alice", "Policy": {"IsAdministrator": True, "EnableAllFolders": True}},
         {"Id": BOB, "Name": "bob", "Policy": {"IsAdministrator": False}},
         {"Id": CAROL, "Name": "carol", "Policy": {"IsAdministrator": False}},
         {"Id": ROBOT, "Name": "robot", "Policy": {"IsAdministrator": False}},
@@ -282,7 +284,8 @@ def _wire_jellyfin(w: World, libs: dict) -> None:
         if req.q("ParentId"):
             lib = next((n for n, (_, i) in libs.items() if i == req.q("ParentId")), None)
             if lib is None:
-                members = set(w.collections.get(req.q("ParentId"), []))
+                # Jellyfin 12.0 lists a box set's children only for a user: without userId, none.
+                members = set(w.collections.get(req.q("ParentId"), [])) if req.q("userId") else set()
                 rows = [r for r in rows if r["Id"] in members]
             else:
                 rows = [r for r in rows if r.get("_lib") == lib]
@@ -359,6 +362,15 @@ def _wire_jellyfin(w: World, libs: dict) -> None:
     def image(req, iid):
         return 200, b"\x89PNG fake", {"Content-Type": "image/png"}
 
+    def branding_get(req):
+        return 200, w.branding
+
+    def branding_set(req):
+        w.branding = req.json()
+        return 204, None
+
+    jf.route("GET", r"/System/Configuration/branding", branding_get)
+    jf.route("POST", r"/System/Configuration/branding", branding_set)
     jf.route("GET", r"/Users", users)
     jf.route("GET", r"/Library/MediaFolders", folders)
     jf.route("GET", r"/Items", items)
