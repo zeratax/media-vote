@@ -63,8 +63,8 @@ document.addEventListener("submit", async (ev) => {
 })();
 
 // The swipe deck on the home page: one card at a time. Right = the card's data-dir="right"
-// action (👍 / keep it), left = "left" (👎 / it can go), up = "up" (skip; on a request card a
-// client-side "later" that moves the card to the back). Buttons and arrow keys do the same.
+// action (👍 / keep it), left = "left" (👎 / it can go), up = "up" (skip; on a request card
+// "later": hidden for a month, server-side). Buttons and arrow keys do the same.
 (function () {
   const deck = document.querySelector(".deck");
   if (!deck || !window.PointerEvent) return;
@@ -143,7 +143,7 @@ document.addEventListener("submit", async (ev) => {
     card.dataset.busy = "1";
     await flyOut(card, dir);
     if (ctl.tagName !== "FORM") {
-      // "later": back of the deck, asked again on the next visit
+      // a control without a form: just to the back of the deck
       settle(card);
       stamps(card, 0, 0);
       deck.appendChild(card);

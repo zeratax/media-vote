@@ -212,6 +212,9 @@ def write_user_state(cfg: Config, con, snap: Snapshot, evaluated: dict, names: d
     for r in con.execute("SELECT req_ident, claim_id, user_id, MAX(at) AS at FROM answers WHERE answer='yes' "
                          "GROUP BY req_ident, claim_id, user_id"):
         yes[(r["req_ident"], r["claim_id"], r["user_id"])] = db.from_ts(r["at"])
+    # "Later" on the site: not due until then (the web filters too, for the minutes until this runs).
+    con.execute("DELETE FROM prompt_later WHERE until <= ?", (db.ts(now),))
+    later = {(r["user_id"], r["ident"]) for r in con.execute("SELECT user_id, ident FROM prompt_later")}
     prompts = defaultdict(list)
     for key, (e, _agg, prots, _v) in evaluated.items():
         el = snap.linkage.by_entity[key]
@@ -219,6 +222,8 @@ def write_user_state(cfg: Config, con, snap: Snapshot, evaluated: dict, names: d
         for p in prots:
             if p.kind == "request":
                 r = next(x for x in snap.requests_by_key[key] if x.ident == p.request_ident)
+                if (p.user_id, f"req:{r.ident}") in later:
+                    continue
                 if rules.prompt_due(r.created_at, r.media_added_at, yes[(r.ident, None, p.user_id)], now, cfg.months):
                     prompts[p.user_id].append({"request_id": r.id, "req_ident": r.ident, "key": key,
                                                "title": e.title, "year": e.year,
@@ -227,6 +232,8 @@ def write_user_state(cfg: Config, con, snap: Snapshot, evaluated: dict, names: d
             elif p.kind == "claim":
                 row = con.execute("SELECT created_at FROM claims WHERE id=?", (p.claim_id,)).fetchone()
                 created = db.from_ts(row["created_at"]) if row else None
+                if (p.user_id, f"claim:{p.claim_id}") in later:
+                    continue
                 if rules.prompt_due(created, None, yes[(None, p.claim_id, p.user_id)], now, cfg.months):
                     prompts[p.user_id].append({"claim_id": p.claim_id, "key": key, "title": e.title, "year": e.year,
                                                "requested": iso(created), "seasons": p.seasons, "poster": poster,

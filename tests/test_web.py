@@ -3,7 +3,7 @@ per click, claims/likes cancelling, no admin keys needed (R12, R13)."""
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -303,14 +303,14 @@ def test_request_prompt_answers_are_the_requesters_own(env):
     jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW)
     c, _ = login(env, "carol")
     page = c.get("/", base_url=ORIGIN).get_data(as_text=True)
-    assert "Still want these?" in page and "Old Film" in page
+    assert "Still want it?" in page and "Old Film" in page
     ident = re.search(r'name="req_ident" value="([^"]+)"', page).group(1)
     assert ident.startswith("30|")
     b, _ = login(env, "bob")
     assert post(env, b, "/answer", {"req_ident": ident, "answer": "no"}).status_code == 404
     assert post(env, c, "/answer", {"req_ident": "30", "answer": "no"}).status_code == 404  # the id alone is not enough
     assert post(env, c, "/answer", {"req_ident": ident, "answer": "no"}).status_code == 303
-    assert "Still want these?" not in c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    assert "Still want it?" not in c.get("/", base_url=ORIGIN).get_data(as_text=True)
     jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW)
     assert db.state(env["con"], "movie:radarr:1") == "candidate"
 
@@ -587,3 +587,46 @@ def test_home_renders_the_swipe_deck_in_left_up_right_order(env):
 def test_both_languages_have_the_same_strings():
     from media_vote.i18n import STRINGS
     assert set(STRINGS["en"]) == set(STRINGS["de"])
+
+
+def test_later_hides_a_request_prompt_for_30_days_without_answering_it(env):
+    w = env["w"]
+    w.add_request(30, "movie", CAROL, 1, tmdb=501)
+    jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW)
+    c, _ = login(env, "carol")
+    page = c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    ident = re.search(r'name="req_ident" value="([^"]+)"', page).group(1)
+    b, _ = login(env, "bob")
+    assert post(env, b, "/answer", {"req_ident": ident, "answer": "later"}).status_code == 404  # carol's own only
+    assert post(env, c, "/answer", {"req_ident": ident, "answer": "later"}).status_code == 303
+    assert "Still want it?" not in c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    assert env["con"].execute("SELECT COUNT(*) FROM answers").fetchone()[0] == 0  # not an answer
+    jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW)
+    assert db.state(env["con"], "movie:radarr:1") != "candidate"  # still protected by the request
+    assert carol_prompts(env) == []  # the Jellyfin pop-up doesn't count it either
+    env["clock"].t += 29 * 86400
+    c, _ = login(env, "carol")  # sessions last 30 days: sign in again
+    assert "Still want it?" not in c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    env["clock"].t += 2 * 86400
+    # back with the next weekly candidates run after the 30 days
+    jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW + timedelta(days=31))
+    assert len(carol_prompts(env)) == 1
+    c, _ = login(env, "carol")
+    assert "Still want it?" in c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    assert env["con"].execute("SELECT COUNT(*) FROM prompt_later").fetchone()[0] == 0  # expired rows go
+
+
+def carol_prompts(env):
+    row = env["con"].execute("SELECT data FROM user_state WHERE user_id=?", (CAROL,)).fetchone()
+    return json.loads(row["data"])["prompts"]
+
+
+def test_deck_shows_watched_titles_before_request_prompts(env):
+    w = env["w"]
+    w.ud(CAROL, jid(2), Played=True, PlayCount=1, LastPlayedDate="2026-06-01T00:00:00Z")
+    w.add_request(30, "movie", CAROL, 1, tmdb=501)
+    jobs.candidates(env["cfg"], env["con"], build_sources(env["cfg"], False), LogNotifier(), NOW)
+    c, _ = login(env, "carol")
+    body = c.get("/", base_url=ORIGIN).get_data(as_text=True)
+    deck = body[body.index('class="deck"'):body.index('class="deck-end"')]
+    assert deck.index("Other Film") < deck.index('name="req_ident"')

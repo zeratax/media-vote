@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS answers(
   id INTEGER PRIMARY KEY, req_ident TEXT, request_id INTEGER, claim_id INTEGER, key TEXT, user_id TEXT NOT NULL,
   answer TEXT NOT NULL CHECK(answer IN ('yes','no')), at TEXT NOT NULL,
   CHECK((req_ident IS NULL) != (claim_id IS NULL)));
+-- "Later" on a "still want it?" prompt: hidden for this user until `until`. ident is "req:<req_ident>"
+-- or "claim:<id>". Not an answer: it releases nothing and protects nothing.
+CREATE TABLE IF NOT EXISTS prompt_later(
+  user_id TEXT NOT NULL, ident TEXT NOT NULL, until TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id, ident));
 CREATE TABLE IF NOT EXISTS releases(
   req_ident TEXT PRIMARY KEY, request_id INTEGER, by_id TEXT NOT NULL, by_name TEXT NOT NULL, at TEXT NOT NULL, note TEXT);
 CREATE TABLE IF NOT EXISTS skips(user_id TEXT NOT NULL, item_id TEXT NOT NULL, at TEXT NOT NULL,

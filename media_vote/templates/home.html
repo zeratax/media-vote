@@ -44,24 +44,6 @@
   <p class="muted deck-hint">{{ t('deck_hint') }}</p>
   <p class="deck-count muted" data-tpl="{{ t('deck_left', n='{n}') }}"></p>
   <div class="deck">
-    {% for p in prompts %}
-    <article class="card swipe">
-      <p class="caption">{{ t('requests_title') }}</p>
-      {% if p.poster %}<img src="{{ url_for('poster', item=p.poster) }}" alt="" loading="lazy" draggable="false">{% endif %}
-      <div class="body">
-        <h3>{{ p.title }}{% if p.year %} ({{ p.year }}){% endif %}</h3>
-        <p>{% if p.request_id %}{{ t('requested_on', title=p.title, date=(p.requested or '')[:10]) }}
-           {% else %}{{ t('claimed_on', title=p.title, date=(p.requested or '')[:10]) }}{% endif %}</p>
-        {% if p.seasons %}<p class="muted">{{ t('seasons', seasons=p.seasons|join(', ')) }}</p>{% endif %}
-        <div class="actions">
-          {% set f = {'req_ident': p.req_ident} if p.request_id else {'claim_id': p.claim_id} %}
-          {{ post(url_for('answer'), dict(f, answer='no'), t('can_go'), '', 'left') }}
-          <button type="button" class="js-only" data-dir="up">{{ t('later') }}</button>
-          {{ post(url_for('answer'), dict(f, answer='yes'), t('keep_it'), 'primary', 'right') }}
-        </div>
-      </div>
-    </article>
-    {% endfor %}
     {% for i in items %}
     <article class="card swipe">
       <p class="caption">{{ t('rate_caption') }}</p>
@@ -72,6 +54,25 @@
           {{ post(url_for('rate'), {'item': i.id, 'value': 'dislike'}, t('dislike'), '', 'left') }}
           {{ post(url_for('rate'), {'item': i.id, 'value': 'skip'}, t('skip'), '', 'up') }}
           {{ post(url_for('rate'), {'item': i.id, 'value': 'like'}, t('like'), 'primary', 'right') }}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+    {% for p in prompts %}
+    <article class="card swipe">
+      <p class="caption">{{ t('requests_title') }}</p>
+      {% if p.poster %}<img src="{{ url_for('poster', item=p.poster) }}" alt="" loading="lazy" draggable="false">{% endif %}
+      <div class="body">
+        <h3>{{ p.title }}{% if p.year %} ({{ p.year }}){% endif %}</h3>
+        <p>{% if p.request_id %}{{ t('requested_on', title=p.title, date=(p.requested or '')[:10]) }}
+           {% else %}{{ t('claimed_on', title=p.title, date=(p.requested or '')[:10]) }}{% endif %}</p>
+        {% if p.seasons %}<p class="muted">{{ t('seasons', seasons=p.seasons|join(', ')) }}</p>{% endif %}
+        <p class="muted small">{{ t('later_note') }}</p>
+        <div class="actions">
+          {% set f = {'req_ident': p.req_ident} if p.request_id else {'claim_id': p.claim_id} %}
+          {{ post(url_for('answer'), dict(f, answer='no'), t('can_go'), '', 'left') }}
+          {{ post(url_for('answer'), dict(f, answer='later'), t('later'), '', 'up') }}
+          {{ post(url_for('answer'), dict(f, answer='yes'), t('keep_it'), 'primary', 'right') }}
         </div>
       </div>
     </article>

@@ -54,7 +54,11 @@ code { overflow-wrap: anywhere; }
 .deck-hint, .deck-count { display: none; }
 section:has(.deck-on) .deck-hint, section:has(.deck-on) .deck-count { display: block; }
 .deck-count { text-align: center; margin: .25rem 0; }
-.deck-on { position: relative; height: min(72vh, 40rem); max-width: 26rem; margin: .5rem auto 1rem; }
+.deck-hint { font-size: .9rem; margin: .25rem 0; text-align: center; }
+.small { font-size: .85rem; }
+.deck-on { position: relative; max-width: 26rem; margin: .5rem auto 1rem;
+  /* the whole card, buttons included, fits on a phone screen below the heading */
+  height: clamp(20rem, calc(100vh - 15rem), 40rem); height: clamp(20rem, calc(100dvh - 15rem), 40rem); }
 .deck-on > .swipe { position: absolute; inset: 0; margin: 0; flex-direction: column; gap: .5rem; touch-action: none;
   user-select: none; -webkit-user-select: none; box-shadow: 0 .3rem 1.2rem rgba(0, 0, 0, .18); }
 .deck-on > .swipe:not(.top):not(.next) { visibility: hidden; }

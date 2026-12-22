@@ -22,7 +22,7 @@ import json
 import re
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
@@ -44,6 +44,7 @@ PRE = "__Host-mvpre"
 LANG = "mv-lang"
 KEY_RE = re.compile(r"^(movie:radarr|series:sonarr):\d+$")
 PAGE = 20
+LATER_DAYS = 30  # "later" on a request prompt hides it this long
 IP_LIMIT, IP_WINDOW = 10, 600
 USER_LIMIT, USER_WINDOW = 5, 900
 LOOPBACK = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
@@ -400,10 +401,21 @@ def create_app(cfg: Config, signin: SignIn | None = None, clock: Callable[[], fl
             snap_at = con().execute("SELECT updated_at FROM user_state WHERE user_id=?", (uid,)).fetchone()["updated_at"]
         done_req = {a["req_ident"] for a in answered if a["req_ident"] and (not snap_at or a["at"] >= snap_at)}
         done_claim = {a["claim_id"] for a in answered if a["claim_id"] is not None and (not snap_at or a["at"] >= snap_at)}
+        now = now_dt()
+        later = {r["ident"] for r in con().execute("SELECT ident, until FROM prompt_later WHERE user_id=?", (uid,))
+                 if db.from_ts(r["until"]) > now}
         data["prompts"] = [p for p in data.get("prompts", [])
                            if not (p.get("req_ident") in done_req or p.get("claim_id") in done_claim
-                                   or p.get("claim_id") in released)]
+                                   or p.get("claim_id") in released or prompt_ident(p) in later)]
         return data
+
+    def prompt_ident(p: dict) -> str:
+        return f"req:{p['req_ident']}" if p.get("req_ident") else f"claim:{p.get('claim_id')}"
+
+    def put_away(uid: str, ident: str) -> None:
+        now = now_dt()
+        con().execute("INSERT OR REPLACE INTO prompt_later(user_id, ident, until, at) VALUES (?,?,?,?)",
+                      (uid, ident, db.ts(now + timedelta(days=LATER_DAYS)), db.ts(now)))
 
     def queued_votes(uid: str) -> dict[str, bool | None]:
         """The latest vote per item this user made through the queue (privileged users)."""
@@ -570,7 +582,7 @@ def create_app(cfg: Config, signin: SignIn | None = None, clock: Callable[[], fl
     def answer():
         me = g.me
         ans = request.form.get("answer")
-        if ans not in ("yes", "no"):
+        if ans not in ("yes", "no", "later"):
             abort(400)
         ident, cid = request.form.get("req_ident"), request.form.get("claim_id")
         prompts = user_state(me["user_id"])["prompts"]
@@ -580,15 +592,21 @@ def create_app(cfg: Config, signin: SignIn | None = None, clock: Callable[[], fl
                 p = next((p for p in prompts if p.get("req_ident") == ident), None)
                 if p is None:
                     abort(404)
-                con().execute("INSERT INTO answers(req_ident, request_id, key, user_id, answer, at) VALUES (?,?,?,?,?,?)",
-                              (ident, p["request_id"], p["key"], me["user_id"], ans, db.ts(now_dt())))
+                if ans == "later":  # not an answer: hidden for LATER_DAYS, protection unchanged
+                    put_away(me["user_id"], prompt_ident(p))
+                else:
+                    con().execute("INSERT INTO answers(req_ident, request_id, key, user_id, answer, at) VALUES (?,?,?,?,?,?)",
+                                  (ident, p["request_id"], p["key"], me["user_id"], ans, db.ts(now_dt())))
             elif cid and cid.isdigit():
                 row = con().execute("SELECT * FROM claims WHERE id=? AND user_id=? AND released_at IS NULL",
                                     (int(cid), me["user_id"])).fetchone()
                 if row is None:
                     abort(404)
-                con().execute("INSERT INTO answers(claim_id, key, user_id, answer, at) VALUES (?,?,?,?,?)",
-                              (int(cid), row["key"], me["user_id"], ans, db.ts(now_dt())))
+                if ans == "later":
+                    put_away(me["user_id"], f"claim:{int(cid)}")
+                else:
+                    con().execute("INSERT INTO answers(claim_id, key, user_id, answer, at) VALUES (?,?,?,?,?)",
+                                  (int(cid), row["key"], me["user_id"], ans, db.ts(now_dt())))
                 if ans == "no":
                     con().execute("UPDATE claims SET released_at=?, release_reason='answered no' WHERE id=?",
                                   (db.ts(now_dt()), int(cid)))
