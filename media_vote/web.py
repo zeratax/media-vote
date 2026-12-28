@@ -615,7 +615,9 @@ def create_app(cfg: Config, signin: SignIn | None = None, clock: Callable[[], fl
             db.event(con(), None, me["name"], f"answer:{ans}", {"req_ident": ident, "claim_id": cid, "user_id": me["user_id"]})
         return done()
 
-    @app.get("/poster/<item>")
+    # .jpg whatever the format is (the Content-Type says it): log-based crawl detection (CrowdSec) tells
+    # images from pages by the extension, and a page full of posters would get its visitor banned.
+    @app.get("/poster/<item>.jpg")
     @login_required()
     def poster(item: str):
         if not ITEM_ID.match(item):

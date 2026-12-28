@@ -198,8 +198,8 @@ Hybrid (v1+v2) torrents are matched by `hash`, `infohash_v1` and the truncated `
 - Sign-in throttles: 10 attempts per 10 minutes per client IP (IPv6: per /64), 5 failures per
   15 minutes per user name (Quick Connect still works then), one error text, HTTP 401 (so a
   log-based IPS can act on it).
-- CSP `default-src 'self'`, no inline script, posters through `/poster/<id>` (Jellyfin serves
-  images without auth). No-JS forms may only send the browser back to a fixed set of own pages.
+- CSP `default-src 'self'`, no inline script, posters through `/poster/<id>.jpg` (Jellyfin serves
+  images without auth; the extension keeps crawl detection from counting them as pages). No-JS forms may only send the browser back to a fixed set of own pages.
 - Expired sign-ins are revoked by device id, and only ids of the form `media-vote-<24 hex>`.
 
 ## Notes on the APIs
