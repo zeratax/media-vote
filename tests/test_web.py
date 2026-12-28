@@ -333,13 +333,19 @@ def test_answer_does_not_carry_over_to_a_new_request_with_a_reused_id(env):
 
 def test_poster_proxy_needs_a_session_and_a_valid_id(env):
     anon = client(env)
-    assert anon.get(f"/poster/{jid(1)}", base_url=ORIGIN).status_code == 401
+    assert anon.get(f"/poster/{jid(1)}.jpg", base_url=ORIGIN).status_code == 401
     c, _ = login(env)
-    r = c.get(f"/poster/{jid(1)}", base_url=ORIGIN)
+    r = c.get(f"/poster/{jid(1)}.jpg", base_url=ORIGIN)
     assert r.status_code == 200 and r.headers["Content-Type"] == "image/png" and "max-age" in r.headers["Cache-Control"]
-    assert c.get("/poster/not-an-id", base_url=ORIGIN).status_code == 404
+    assert c.get("/poster/not-an-id.jpg", base_url=ORIGIN).status_code == 404
     req = [x for x in env["w"].jf.log if x.path.endswith("/Images/Primary")][-1]
     assert f'Token="tok-{BOB}"' in req.headers["Authorization"] and req.q("fillHeight") == "300"
+
+
+def test_pages_link_posters_with_an_image_extension(env):
+    c, _ = login(env)
+    srcs = re.findall(r'src="(/poster/[^"]+)"', c.get("/", base_url=ORIGIN).get_data(as_text=True))
+    assert srcs and all(s.endswith(".jpg") for s in srcs)
 
 
 def test_quick_connect_flow(env):
@@ -421,7 +427,7 @@ def test_privileged_user_keeps_no_token_and_votes_go_through_the_jobs(env):
     rated = a.get("/?tab=rated", base_url=ORIGIN).get_data(as_text=True)
     assert "Other Film" in rated and "Saved, applies within 2 minutes." in rated  # also without JS
     post(env, a, "/rate", {"item": jid(2), "value": "dislike"})
-    assert a.get(f"/poster/{jid(2)}", base_url=ORIGIN).status_code == 200
+    assert a.get(f"/poster/{jid(2)}.jpg", base_url=ORIGIN).status_code == 200
     assert "Token=" not in w.jf.log[-1].headers.get("Authorization", "")  # images are anonymous
     jobs.sync(cfg, con, build_sources(cfg, False, jellyfin_write=True), LogNotifier(), NOW)
     assert w.rating_log == [("POST", ALICE, jid(2), "true"), ("POST", ALICE, jid(2), "false")]
